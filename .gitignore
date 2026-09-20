@@ -1,0 +1,17 @@
+# Build output
+[Bb]in/
+[Oo]bj/
+
+# Local compiler dependencies and game files
+_dependencies/
+
+# User and IDE files
+.vs/
+.vscode/
+*.user
+*.suo
+*.userprefs
+
+# Release packages are produced locally or by GitHub Releases.
+dist/
+*.zip
