@@ -1,47 +1,45 @@
-using System.Collections;
 using System.Collections.Generic;
-using System.Reflection;
 using HarmonyLib;
 using UnityEngine;
 using UnityEngine.UI;
 
 namespace VolcanoPrincessHelper
 {
-    [HarmonyPatch]
     internal static class BirdDayGiftQualityPatch
     {
         private const string QualityLabelName = "VolcanoPrincessHelperQuality";
-        private static readonly FieldInfo AllGiftsField = AccessTools.Field(typeof(FeastSys), "allGifts");
-
-        private static MethodBase TargetMethod()
+        internal static void Install(Harmony harmony)
         {
-            return AccessTools.Method(typeof(FeastSys), "DefaultGiftWnd");
+            PatchSetup.Field(typeof(FeastSys), "allGifts", typeof(List<Item>));
+            var open = PatchSetup.Target(typeof(FeastSys), "DefaultGiftWnd");
+            var click = PatchSetup.Target(typeof(FeastSys), "ClickGift", typeof(Transform));
+            harmony.Patch(click, postfix: new HarmonyMethod(typeof(BirdDayGiftQualityPatch), nameof(Opened)));
+            harmony.Patch(open, postfix: new HarmonyMethod(typeof(BirdDayGiftQualityPatch), nameof(Postfix)));
         }
 
-        private static void Postfix(FeastSys __instance)
+        private static void Postfix(List<Item> ___allGifts)
         {
-            if (Plugin.ShowBirdDayGiftQuality == null || !Plugin.ShowBirdDayGiftQuality.Value || AllGiftsField == null || UiSys.Instan == null)
-            {
-                return;
-            }
+            if (!PatchSetup.GiftsReady || UiSys.Instan == null) return;
 
             try
             {
-                List<Item> gifts = AllGiftsField.GetValue(__instance) as List<Item>;
-                Transform cells = UiSys.Instan.uiTrans[58].Find("gift/cells");
-                if (gifts == null || cells == null)
-                {
-                    return;
-                }
+                var panels = UiSys.Instan.uiTrans;
+                if (panels == null || panels.Length <= 58 || panels[58] == null) return;
+                Transform cells = panels[58].Find("gift/cells");
+                if (cells == null) return;
 
-                int count = Mathf.Min(cells.childCount, gifts.Count);
-                for (int index = 0; index < count; index++)
+                bool show = Plugin.ShowBirdDayGiftQuality?.Value == true;
+                for (int i = 0; i < cells.childCount; i++)
                 {
-                    Transform cell = cells.GetChild(index).Find("bg");
-                    if (cell != null)
-                    {
-                        SetQualityLabel(cell, gifts[index].level);
-                    }
+                    Transform slot = cells.GetChild(i);
+                    Transform cell = slot.Find("bg");
+                    if (cell == null) continue;
+                    // ClickGift uses the slot name, not the current sibling order.
+                    if (show && ___allGifts != null && int.TryParse(slot.name, out int index) &&
+                        index >= 0 && index < ___allGifts.Count && ___allGifts[index] != null)
+                        SetQualityLabel(cell, ___allGifts[index].level);
+                    else
+                        HideLabel(cell);
                 }
             }
             catch (System.Exception exception)
@@ -56,6 +54,9 @@ namespace VolcanoPrincessHelper
             Text label;
             if (labelTransform == null)
             {
+                Transform number = cell.Find("index");
+                Text indexText = number == null ? null : number.GetComponent<Text>();
+                if (indexText == null) return;
                 GameObject labelObject = new GameObject(QualityLabelName, typeof(RectTransform), typeof(CanvasRenderer), typeof(Text));
                 labelTransform = labelObject.transform;
                 labelTransform.SetParent(cell, false);
@@ -68,18 +69,18 @@ namespace VolcanoPrincessHelper
                 labelRect.sizeDelta = new Vector2(40f, 20f);
 
                 label = labelObject.GetComponent<Text>();
-                Text indexText = cell.Find("index").GetComponent<Text>();
+                label.raycastTarget = false;
                 label.font = indexText.font;
                 label.fontSize = 14;
                 label.fontStyle = FontStyle.Bold;
                 label.alignment = TextAnchor.MiddleCenter;
                 label.horizontalOverflow = HorizontalWrapMode.Overflow;
                 label.verticalOverflow = VerticalWrapMode.Overflow;
-                label.raycastTarget = false;
             }
             else
             {
                 label = labelTransform.GetComponent<Text>();
+                if (label == null) return;
             }
 
             string qualityStars = Func.Level(level);
@@ -87,22 +88,17 @@ namespace VolcanoPrincessHelper
             labelTransform.gameObject.SetActive(true);
         }
 
-        [HarmonyPatch(typeof(FeastSys), "ClickGift")]
-        private static class HideQualityWhenGiftOpenedPatch
+        private static void HideLabel(Transform cell)
         {
-            private static void Prefix(Transform ts)
-            {
-                if (ts == null)
-                {
-                    return;
-                }
+            Transform label = cell.Find(QualityLabelName);
+            if (label != null) label.gameObject.SetActive(false);
+        }
 
-                Transform labelTransform = ts.Find(QualityLabelName);
-                if (labelTransform != null)
-                {
-                    labelTransform.gameObject.SetActive(false);
-                }
-            }
+        private static void Opened(Transform __0)
+        {
+            if (!PatchSetup.GiftsReady || __0 == null) return;
+            try { HideLabel(__0); }
+            catch (System.Exception ex) { LogWarning("Could not hide gift quality: " + ex.Message); }
         }
 
         private static void LogWarning(string message)

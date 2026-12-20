@@ -77,5 +77,8 @@
     <Compile Include="BirdDayMathPatch.cs" />
     <Compile Include="BirdDayGiftQualityPatch.cs" />
     <Compile Include="LuckyWheelPatch.cs" />
+    <Compile Include="Core\*.cs" />
+    <Compile Include="UI\*.cs" />
+    <Compile Include="Patches\*.cs" />
   </ItemGroup>
 </Project>

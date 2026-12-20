@@ -5,6 +5,8 @@ param(
 
     [switch]$Install,
 
+    [switch]$Package,
+
     [string]$GameRoot = 'D:\Games\steamapps\common\VolcanoPrincess'
 )
 
@@ -50,6 +52,8 @@ $compilerArguments = @(
     '/nologo',
     '/target:library',
     '/langversion:7.3',
+    '/codepage:65001',
+    '/deterministic+',
     "/out:$pluginFile",
     $(if ($Configuration -eq 'Release') { '/optimize+' } else { '/optimize-' })
 )
@@ -58,12 +62,11 @@ foreach ($reference in $references) {
     $compilerArguments += "/reference:$reference"
 }
 
-$compilerArguments += @(
-    (Join-Path $projectRoot 'Plugin.cs'),
-    (Join-Path $projectRoot 'BirdDayMathPatch.cs'),
-    (Join-Path $projectRoot 'BirdDayGiftQualityPatch.cs'),
-    (Join-Path $projectRoot 'LuckyWheelPatch.cs')
-)
+foreach ($entry in ([xml](Get-Content $projectFile -Raw)).Project.ItemGroup.Compile) {
+    if ($entry.Include) {
+        $compilerArguments += (Get-ChildItem -File (Join-Path $projectRoot $entry.Include)).FullName
+    }
+}
 
 & $compiler @compilerArguments
 if ($LASTEXITCODE -ne 0) {
@@ -76,7 +79,28 @@ if (-not (Test-Path $pluginFile)) {
 
 Write-Host "Built: $pluginFile"
 
+if ($Package) {
+    $version = Select-String -Path (Join-Path $projectRoot 'Plugin.cs') -Pattern 'const string PluginVersion = "(\d+\.\d+\.\d+)";'
+    if (-not $version) { throw 'Cannot determine the plugin version.' }
+    $name = 'VolcanoPrincessHelper-v' + $version.Matches[0].Groups[1].Value
+    $archive = Join-Path $projectRoot "dist\$name.zip"
+    New-Item -Type Directory -Force -Path (Split-Path $archive) | Out-Null
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $zip = [IO.Compression.ZipFile]::Open("$archive.tmp", 'Create')
+    try {
+        [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $pluginFile,
+            'BepInEx/plugins/VolcanoPrincessHelper/VolcanoPrincessHelper.dll') | Out-Null
+    } finally {
+        $zip.Dispose()
+    }
+    Move-Item -Force -LiteralPath "$archive.tmp" -Destination $archive
+    Write-Host "Packaged: $archive"
+}
+
 if ($Install) {
+    if (Get-Process -Name VolcanoPrincess -ErrorAction SilentlyContinue) {
+        throw 'Close Volcano Princess before installing the helper.'
+    }
     $bepInExCore = Join-Path $gameRoot 'BepInEx\core\BepInEx.dll'
     if (-not (Test-Path $bepInExCore)) {
         throw "BepInEx is not installed at '$gameRoot'. Install BepInEx 5 x64 first, launch the game once, then rerun with -Install."

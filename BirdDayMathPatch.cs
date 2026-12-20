@@ -1,32 +1,38 @@
 using System;
-using System.Reflection;
 using HarmonyLib;
 using UnityEngine;
 using UnityEngine.UI;
 
 namespace VolcanoPrincessHelper
 {
-    [HarmonyPatch(typeof(FeastSys), "UpdateMathQues")]
     internal static class BirdDayMathPatch
     {
-        private static readonly FieldInfo CorrectAnswerIndexField = AccessTools.Field(typeof(FeastSys), "tempQueAns");
-
-        private static void Postfix(FeastSys __instance)
+        internal static void Install(Harmony harmony)
         {
-            if (Plugin.HighlightBirdDayAnswer == null || !Plugin.HighlightBirdDayAnswer.Value)
+            PatchSetup.Field(typeof(FeastSys), "tempQueAns", typeof(int));
+            PatchSetup.Field(typeof(FeastSys), "quesNum", typeof(int));
+            harmony.Patch(PatchSetup.Target(typeof(FeastSys), "UpdateMathQues"),
+                postfix: new HarmonyMethod(typeof(BirdDayMathPatch), nameof(Postfix)));
+        }
+
+        private static void Postfix(int ___tempQueAns, int ___quesNum)
+        {
+            if (!PatchSetup.MathReady || ___quesNum <= 0 || Plugin.HighlightBirdDayAnswer?.Value != true)
             {
                 return;
             }
 
             try
             {
-                int correctAnswerIndex = (int)CorrectAnswerIndexField.GetValue(__instance);
+                int correctAnswerIndex = ___tempQueAns;
                 if (correctAnswerIndex < 0 || correctAnswerIndex > 2 || UiSys.Instan == null)
                 {
                     return;
                 }
 
-                Transform answerTransform = UiSys.Instan.uiTrans[58].Find("test/select/num");
+                var panels = UiSys.Instan.uiTrans;
+                if (panels == null || panels.Length <= 58 || panels[58] == null) return;
+                Transform answerTransform = panels[58].Find("test/select/num");
                 Text answerText = answerTransform == null ? null : answerTransform.GetComponent<Text>();
                 if (answerText == null)
                 {
@@ -37,7 +43,7 @@ namespace VolcanoPrincessHelper
                 string answerTextValue = answerText.text.Replace("\r", string.Empty);
                 bool hasTrailingNewline = answerTextValue.EndsWith("\n", StringComparison.Ordinal);
                 string[] answers = answerTextValue.TrimEnd('\n').Split('\n');
-                if (answers.Length < 3)
+                if (answers.Length != 3)
                 {
                     LogWarning("Bird Day answer text did not contain three answer lines.");
                     return;
